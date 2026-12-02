@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Consente dev e production simultanei con directory build separate.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   // PGlite (solo sviluppo locale) usa WASM e dipendenze opzionali che
   // Turbopack non riesce a risolvere: resta esterno al bundle server.
   // In produzione DATABASE_URL è sempre impostata, quindi non viene caricato.
