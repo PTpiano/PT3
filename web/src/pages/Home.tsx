@@ -3,6 +3,7 @@ import { gsap, ScrollTrigger, MaskText, Reveal, TLink, introFlag, setMood, prefe
 import { useSite, fmtTime, fmtMoney } from "@/store/store";
 import { usePlayer } from "@/audio/PlayerContext";
 import { Img, Btn, SmokeDivider, Stave, fmtDate } from "@/components/ui";
+import TypeTuner from "@/components/TypeTuner";
 
 /* ───────────────────────────── HERO ───────────────────────────── */
 function Hero() {
@@ -72,7 +73,7 @@ function Hero() {
           {h.kicker}
         </div>
         <div data-spread style={{ letterSpacing: "-0.03em" }}>
-          <MaskText as="h1" text={`${h.line1}\n${h.line2}`} italicFrom={1} delay={0.9 + D} stagger={0.14} start="top 100%" className="font-display breathe text-[clamp(4.6rem,19vw,19rem)] leading-[0.8]" />
+          <MaskText as="h1" text={`${h.line1}\n${h.line2}`} italicFrom={1} swashLast delay={0.9 + D} stagger={0.14} start="top 100%" className="hero-title font-display breathe leading-[0.8]" />
         </div>
         <div className="mt-8 md:mt-10 flex flex-wrap items-end justify-between gap-8">
           <p data-fade className="max-w-md font-display italic text-xl md:text-2xl text-bone/80 leading-snug">
@@ -209,9 +210,11 @@ function Chapters() {
       <div className="h-full grid md:grid-cols-12 items-center gap-6 md:gap-10 px-6 md:px-14 pt-24 pb-8">
         <div className="md:col-span-5 order-2 md:order-1 relative">
           <div className="label mb-4 md:mb-8">Capitolo — la suite si svela</div>
-          <div className="relative h-[8rem] md:h-[11rem] mb-2 overflow-hidden">
+          <div className="relative h-[8rem] md:h-[11rem] mb-2">
             {ch.map((c, i) => (
-              <div key={c.id} data-num className="absolute inset-0 font-display display-it text-[7rem] md:text-[10rem] leading-none text-transparent" style={{ WebkitTextStroke: "1px rgba(224,162,74,.65)", opacity: i ? 0 : 1 }}>
+              // Aesthete ha ink molto più alto della riga: font-size × line-height
+              // riempie il riquadro (8rem/11rem) senza tagliare il numerale.
+              <div key={c.id} data-num className="absolute inset-0 font-display display-it text-[4.8rem] md:text-[6.6rem] leading-[1.667] text-transparent" style={{ WebkitTextStroke: "1px rgba(224,162,74,.65)", opacity: i ? 0 : 1 }}>
                 {c.num}
               </div>
             ))}
@@ -570,6 +573,7 @@ export default function Home() {
       <ShopTeaser />
       <Events />
       <Finale />
+      <TypeTuner />
     </>
   );
 }

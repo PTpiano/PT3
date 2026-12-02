@@ -99,7 +99,10 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
         aria-hidden
       >
         <div className="absolute inset-0 opacity-70" style={{ background: "radial-gradient(ellipse at 50% 60%, rgba(181,101,29,.35), transparent 60%)" }} />
-        <div className="overflow-hidden">
+        <div
+          className="overflow-hidden"
+          style={{ padding: "0.55em 0.9em 0.65em", margin: "-0.55em -0.9em -0.65em" }}
+        >
           <div ref={word} className="font-display display-it text-[clamp(3rem,10vw,9rem)] text-oxide opacity-0">
             {label}
           </div>
@@ -138,6 +141,7 @@ export function MaskText({
   stagger = 0.08,
   start = "top 90%",
   italicFrom,
+  swashLast = false,
 }: {
   text: string;
   as?: ElementType;
@@ -146,22 +150,37 @@ export function MaskText({
   stagger?: number;
   start?: string;
   italicFrom?: number; // line index from which words are italic
+  swashLast?: boolean; // ultima lettera con la coda lunga (script)
 }) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
     const parts = el.querySelectorAll("[data-m]");
+    // Lo script (.display-it) ha ascendenti/discendenti che escono dal riquadro
+    // della riga: a reveal finita togliamo il ritaglio, altrimenti taglia i glifi.
+    const masks = el.querySelectorAll<HTMLElement>("[data-mask]");
+    const unclip = () =>
+      masks.forEach((m) => {
+        m.style.overflow = "visible";
+      });
+    masks.forEach((m) => {
+      m.style.overflow = "";
+    });
     if (prefersReduced()) {
       gsap.set(parts, { yPercent: 0 });
+      unclip();
       return;
     }
     const ctx = gsap.context(() => {
       gsap.set(parts, { yPercent: 118, rotate: 4, transformOrigin: "0% 100%" });
+      // Lo script Aesthete ha ink molto più alto della riga: parte più in basso
+      // così resta nascosto dietro la maschera ampia (vedi padding dei data-mask).
+      gsap.set(el.querySelectorAll("[data-script]"), { yPercent: 255 });
       ScrollTrigger.create({
         trigger: el,
         start,
         once: true,
-        onEnter: () => gsap.to(parts, { yPercent: 0, rotate: 0, duration: 1.6, ease: "expo.out", stagger, delay }),
+        onEnter: () => gsap.to(parts, { yPercent: 0, rotate: 0, duration: 1.6, ease: "expo.out", stagger, delay, onComplete: unclip }),
       });
     }, el);
     return () => ctx.revert();
@@ -169,18 +188,34 @@ export function MaskText({
 
   return (
     <Tag ref={ref} className={className} aria-label={text.replace(/\n/g, " ")}>
-      {text.split("\n").map((line, li) => (
-        <span key={li} className={`block ${italicFrom !== undefined && li >= italicFrom ? "display-it" : ""}`} aria-hidden>
-          {line.split(" ").map((w, i) => (
-            <span key={i} className="inline-block overflow-hidden align-bottom" style={{ paddingBottom: "0.14em", marginBottom: "-0.14em" }}>
-              <span data-m className="inline-block will-change-transform">
-                {w}
-                {"\u00A0"}
+      {text.split("\n").map((line, li, all) => {
+        const script = italicFrom !== undefined && li >= italicFrom;
+        const words = line.split(" ");
+        return (
+          <span key={li} className={`block ${script ? "display-it" : ""}`} aria-hidden>
+            {words.map((w, i) => (
+              <span
+                key={i}
+                data-mask={script ? "" : undefined}
+                className="inline-block overflow-hidden align-bottom"
+                style={script ? { padding: "0.55em 0.9em 0.65em", margin: "-0.55em -0.9em -0.65em" } : { paddingBottom: "0.14em", marginBottom: "-0.14em" }}
+              >
+                <span data-m data-script={script ? "" : undefined} className="inline-block will-change-transform">
+                  {swashLast && li === all.length - 1 && i === words.length - 1 && w.length > 1 ? (
+                    <>
+                      {w.slice(0, -1)}
+                      <span className="script-swash">{w.slice(-1)}</span>
+                    </>
+                  ) : (
+                    w
+                  )}
+                  {"\u00A0"}
+                </span>
               </span>
-            </span>
-          ))}
-        </span>
-      ))}
+            ))}
+          </span>
+        );
+      })}
     </Tag>
   );
 }

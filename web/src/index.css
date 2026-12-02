@@ -29,6 +29,14 @@
   font-style: italic;
   font-display: swap;
 }
+/* Aesthete Signature — solo per le parole in enfasi (ex corsivo) */
+@font-face {
+  font-family: "Aesthete";
+  src: url("/fonts/AestheteSignature.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 
 @theme {
   --color-ink: #0a0705;
@@ -80,10 +88,35 @@ body.has-cursor, body.has-cursor a, body.has-cursor button, body.has-cursor [dat
 ::-webkit-scrollbar-track { background: #0a0705; }
 ::-webkit-scrollbar-thumb { background: #3a2616; border-radius: 8px; }
 
-/* Departura ha quattro stili reali (Regular/Italic/Bold/BoldItalic):
-   niente assi variabili né sintesi. L'enfasi (display-it) usa il corsivo vero. */
+/* Departura ha quattro stili reali (Regular/Italic/Bold/BoldItalic).
+   L'enfasi (display-it) usa Aesthete Signature al posto del corsivo. */
 .font-display { font-variation-settings: normal; font-weight: 400; font-synthesis: none; }
-.display-it { font-family: var(--font-display); font-style: italic; font-weight: 400; font-variation-settings: normal; font-synthesis: none; }
+.display-it { font-family: "Aesthete", var(--font-display); font-style: normal; font-weight: 400; font-variation-settings: normal; font-synthesis: none; }
+
+/* Coda lunga sull'ultima lettera (alternato ss01 del font, es. la "i" di Taglieri) */
+.display-it .script-swash { font-feature-settings: "ss01" 1; }
+
+/* Hero: valori tipografici definitivi, applicati anche senza il selettore.
+   Al viewport di riferimento (830 px): riga 1 304 px, X 161 px, script 224 px,
+   sovrapposizione 1 px, estensione 1.00 e spessore 0 px. */
+.hero-title {
+  --hero-line-1-size: clamp(4.6rem, 36.63vw, 19rem);
+  --hero-line-1-x: clamp(0rem, 19.4vw, 10.0625rem);
+  --hero-script-size: calc(var(--hero-line-1-size) * 0.736842);
+  width: max-content;
+  max-width: 100%;
+  color: var(--color-bone);
+  font-size: var(--hero-line-1-size);
+}
+.hero-title > span:not(.display-it) { transform: translateX(var(--hero-line-1-x)); }
+.hero-title > .display-it {
+  text-align: center;
+  font-size: var(--hero-script-size);
+  margin-top: 1px;
+  transform: translateX(0) scaleX(1);
+  -webkit-text-stroke-width: 0;
+  color: var(--accent);
+}
 
 /* breathing typography — almost imperceptible vibration */
 @keyframes breathe {

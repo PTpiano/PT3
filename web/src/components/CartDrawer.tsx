@@ -56,7 +56,7 @@ export default function CartDrawer() {
       document.body.style.overflow = "";
     }
     wasOpen.current = open;
-    gsap.to(panel.current, { xPercent: open ? 0 : 105, duration: 0.9, ease: "expo.inOut" });
+    gsap.to(panel.current, { x: 0, xPercent: open ? 0 : 105, duration: 0.9, ease: "expo.inOut" });
     gsap.to(back.current, { opacity: open ? 1 : 0, pointerEvents: open ? "all" : "none", duration: 0.6 });
     if (!open) setTimeout(() => step === "done" && (setStep("cart"), setDone(null)), 900);
   }, [cart.open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -120,7 +120,7 @@ export default function CartDrawer() {
       <div ref={back} onClick={() => cart.setOpen(false)} className="fixed inset-0 z-[200] bg-black/70 backdrop-blur-sm opacity-0 pointer-events-none" />
       <aside ref={panel} className="fixed top-0 right-0 bottom-0 z-[201] w-full max-w-lg bg-ink-2 border-l border-white/10 flex flex-col" style={{ transform: "translateX(105%)" }} data-lenis-prevent>
         <div className="flex items-center justify-between p-6 border-b border-white/10">
-          <div className="font-display display-it text-3xl">{step === "done" ? "Grazie" : step === "checkout" ? "Checkout" : "Il tuo carrello"}</div>
+          <div className="font-display text-3xl">{step === "done" ? "Grazie" : step === "checkout" ? "Checkout" : "Il tuo carrello"}</div>
           <button onClick={() => cart.setOpen(false)} className="label hover:!text-bone" aria-label="Chiudi">
             Chiudi ✕
           </button>
@@ -129,7 +129,7 @@ export default function CartDrawer() {
         <div className="flex-1 overflow-y-auto p-6">
           {step === "cart" &&
             (lines.length === 0 ? (
-              <p className="text-bone-dim font-display italic text-2xl mt-10">Il carrello è vuoto — come una sala prima del primo brano.</p>
+              <p className="text-bone-dim font-display text-2xl mt-10">il silenzio, per ora..</p>
             ) : (
               <div className="space-y-5">
                 {lines.map((l) => (
