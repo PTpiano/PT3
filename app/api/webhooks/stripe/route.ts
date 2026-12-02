@@ -52,6 +52,10 @@ export async function POST(req: Request) {
     });
 
     const customerEmail = session.customer_details?.email;
+    const customerName =
+      (session as any).shipping_details?.name ??
+      session.customer_details?.name ??
+      null;
     const amountTotal = session.amount_total;
     const shippingAddress =
       (session as any).shipping_details?.address ??
@@ -68,11 +72,14 @@ export async function POST(req: Request) {
       let order: { id: string } | undefined;
       try {
         const rows = await query<{ id: string }>(
-          `INSERT INTO orders (stripe_session_id, customer_email, shipping_address, total_amount, status)
-           VALUES ($1, $2, $3::jsonb, $4, 'paid') RETURNING id`,
+          `INSERT INTO orders
+             (stripe_session_id, customer_email, customer_name,
+              shipping_address, total_amount, status)
+           VALUES ($1, $2, $3, $4::jsonb, $5, 'paid') RETURNING id`,
           [
             session.id,
             customerEmail || null,
+            customerName,
             shippingAddress ? JSON.stringify(shippingAddress) : null,
             amountTotal ?? 0,
           ]

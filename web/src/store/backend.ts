@@ -6,9 +6,12 @@
  * principale: i dati reali del database.
  *
  * Ordine di caricamento (vedi store.tsx):
- *   1. draft locale dell'admin (localStorage)  — vince su tutto
+ *   1. draft locale dell'admin (localStorage, sessione aperta) — vince su tutto
  *   2. backend (questo modulo)                 — database reale
  *   3. ./site-data.json                        — snapshot statico di fallback
+ *
+ * Per il visitatore vale sempre 2 → 3: la copia locale può contenere solo
+ * un ordine o un messaggio e non deve congelare i contenuti del sito.
  *
  * Ogni chiamata è isolata: se un'endpoint non risponde, le altre
  * continuano e la sezione resta ai valori demo.
@@ -45,6 +48,10 @@ async function j<T>(path: string): Promise<T | null> {
 interface ApiTrack {
   id?: string;
   title: string;
+  subtitle?: string | null;
+  cover_url?: string | null;
+  year?: string | null;
+  mood?: string | null;
   duration?: number | null;
   track_number?: number | null;
   audio_url?: string | null;
@@ -99,14 +106,18 @@ export interface ApiImage {
   video_url?: string | null;
 }
 
-interface ApiTourDate {
+export interface ApiTourDate {
   id: string;
   date: string;
+  title?: string | null;
   venue?: string | null;
   city?: string | null;
   time?: string | null;
   ticket_url?: string | null;
+  ticketLink?: string | null;
+  note?: string | null;
   country?: string | null;
+  published?: boolean | null;
 }
 
 interface ApiSocialPost {
@@ -118,7 +129,40 @@ interface ApiSocialPost {
   image_url?: string | null;
   thumbnail_url?: string | null;
   external_url?: string | null;
+  date_text?: string | null;
   created_at?: string | null;
+}
+
+export interface ApiSocialAccount {
+  id: string;
+  platform?: string | null;
+  label?: string | null;
+  url?: string | null;
+  followers?: string | null;
+  sort_order?: number | null;
+  is_active?: boolean | null;
+}
+
+export interface ApiStandaloneTrack {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  cover_url?: string | null;
+  year?: string | null;
+  mood?: string | null;
+  duration?: number | null;
+  audio_url?: string | null;
+  lyrics?: string | null;
+  published?: boolean | null;
+}
+
+export interface ApiSiteContentResponse {
+  content?: Record<string, unknown> | null;
+}
+
+export interface ApiSiteSettingsResponse {
+  settings?: Record<string, unknown> | null;
+  api?: Record<string, unknown> | null;
 }
 
 type ApiSocialConfig = Record<string, string>;
@@ -283,14 +327,16 @@ export function mapAlbums(rows: ApiAlbum[]): { products: Product[]; tracks: Trac
       trackIds.push(id);
       tracks.push({
         id,
+        dbId: t.id || undefined,
+        albumId: a.id,
         title: t.title,
-        subtitle: a.title,
+        subtitle: t.subtitle || a.title,
         durationSec: num(t.duration) ?? 0,
-        cover: a.cover_url || "",
+        cover: t.cover_url || a.cover_url || "",
         audio: t.audio_url || "",
         story: t.lyrics || "",
-        year,
-        mood: "",
+        year: t.year ? String(t.year) : year,
+        mood: t.mood || "",
         published: t.published === null || t.published === undefined ? true : !!t.published,
       });
     });
@@ -360,28 +406,64 @@ function toIso(raw?: string | null): string {
   return Number.isNaN(d.getTime()) ? s : d.toISOString().slice(0, 10);
 }
 
-function mapDates(rows: ApiTourDate[]): EventItem[] {
+export function mapDates(rows: ApiTourDate[]): EventItem[] {
   return rows.map((r) => ({
     id: r.id,
     date: toIso(r.date),
     time: r.time || "",
-    title: r.venue || "Dal vivo",
+    title: r.title || r.venue || "Dal vivo",
     venue: r.venue || "",
     city: r.city || "",
-    ticketUrl: r.ticket_url || "",
-    note: r.country || "",
-    published: true,
+    ticketUrl: r.ticket_url || r.ticketLink || "",
+    note: r.note || r.country || "",
+    published: r.published === null || r.published === undefined ? true : !!r.published,
   }));
 }
 
-function mapPosts(rows: ApiSocialPost[]): SocialPost[] {
+export function mapPosts(rows: ApiSocialPost[]): SocialPost[] {
+  return rows.map((r) => {
+    const key = (r.platform || "").toLowerCase();
+    return {
+      id: r.id,
+      dbId: r.id,
+      platform: SOCIAL_LABELS[key] ?? r.platform ?? "Social",
+      image: r.thumbnail_url || r.image_url || "",
+      text: r.title || r.caption || r.content || "",
+      url: r.external_url || "",
+      date: (r.date_text || r.created_at || new Date().toISOString()).slice(0, 10),
+      raw: r as unknown as Record<string, unknown>,
+    };
+  });
+}
+
+/** Profili social della tabella social_accounts. */
+export function mapAccounts(rows: ApiSocialAccount[]): SocialProfile[] {
   return rows.map((r) => ({
     id: r.id,
+    dbId: r.id,
     platform: r.platform || "Social",
-    image: r.thumbnail_url || r.image_url || "",
-    text: r.title || r.caption || r.content || "",
-    url: r.external_url || "",
-    date: (r.created_at || new Date().toISOString()).slice(0, 10),
+    handle: r.label || "",
+    url: r.url || "",
+    followers: r.followers || "",
+    enabled: r.is_active === null || r.is_active === undefined ? true : !!r.is_active,
+  }));
+}
+
+/** Brani standalone (album_id NULL) nel modello della SPA. */
+export function mapStandaloneTracks(rows: ApiStandaloneTrack[]): Track[] {
+  return rows.map((r) => ({
+    id: r.id,
+    dbId: r.id,
+    albumId: null,
+    title: r.title,
+    subtitle: r.subtitle || "",
+    durationSec: num(r.duration) ?? 0,
+    cover: r.cover_url || "",
+    audio: r.audio_url || "",
+    story: r.lyrics || "",
+    year: r.year ? String(r.year) : "",
+    mood: r.mood || "",
+    published: r.published === null || r.published === undefined ? true : !!r.published,
   }));
 }
 
@@ -392,7 +474,9 @@ const SOCIAL_LABELS: Record<string, string> = {
   soundcloud: "SoundCloud",
   facebook: "Facebook",
   tiktok: "TikTok",
-  appleMusic: "Apple Music",
+  twitter: "Twitter",
+  bandcamp: "Bandcamp",
+  applemusic: "Apple Music",
 };
 
 function mapSocials(cfg: ApiSocialConfig | null): SocialProfile[] | null {
@@ -420,12 +504,26 @@ function mapSocials(cfg: ApiSocialConfig | null): SocialProfile[] | null {
  * Ritorna solo le sezioni ottenute con successo: il resto resta ai demo.
  */
 export async function fetchBackend(): Promise<Partial<SiteData>> {
-  const [albums, images, dates, posts, socials] = await Promise.all([
+  const [
+    albums,
+    images,
+    dates,
+    posts,
+    socials,
+    accounts,
+    content,
+    siteSettings,
+    standalone,
+  ] = await Promise.all([
     j<ApiAlbum[]>("/api/albums"),
     j<ApiImage[]>("/api/gallery/images?all=1"),
     j<ApiTourDate[]>("/api/tour-dates"),
     j<ApiSocialPost[]>("/api/social/posts"),
     j<ApiSocialConfig>("/api/social-config"),
+    j<ApiSocialAccount[]>("/api/social/accounts"),
+    j<ApiSiteContentResponse>("/api/site-content"),
+    j<ApiSiteSettingsResponse>("/api/site-settings"),
+    j<ApiStandaloneTrack[]>("/api/tracks?standalone=1"),
   ]);
 
   const out: Partial<SiteData> = {};
@@ -435,11 +533,28 @@ export async function fetchBackend(): Promise<Partial<SiteData>> {
     out.products = mapped.products;
     out.tracks = mapped.tracks;
   }
+  // Brani standalone (non legati a un album): vivono anche loro nel DB.
+  if (standalone) {
+    out.tracks = [...(out.tracks ?? []), ...mapStandaloneTracks(standalone)];
+  }
   if (images) out.gallery = mapImages(images);
   if (dates) out.events = mapDates(dates);
   if (posts) out.posts = mapPosts(posts);
-  const sm = mapSocials(socials);
-  if (sm) out.socials = sm;
+
+  // I profili salvati dal pannello (social_accounts) hanno priorità;
+  // altrimenti si usano i link della vecchia configurazione.
+  if (accounts && accounts.length > 0) {
+    out.socials = mapAccounts(accounts);
+  } else {
+    const sm = mapSocials(socials);
+    if (sm) out.socials = sm;
+  }
+
+  if (content?.content) out.content = content.content as unknown as SiteData["content"];
+  if (siteSettings?.settings) {
+    out.settings = siteSettings.settings as unknown as SiteData["settings"];
+  }
+  if (siteSettings?.api) out.api = siteSettings.api as unknown as SiteData["api"];
 
   return out;
 }

@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { ASSETS } from "@/assets";
 import { GalleryThumbnail } from "@/components/video";
 import { compressImage, putFile, useSrc } from "@/store/media";
+import type { SaveState } from "@/store/sync";
 
 export const inputCls = "w-full bg-black/30 border border-white/10 rounded-lg px-3.5 py-2.5 text-sm text-bone placeholder:text-bone-dim/40 outline-none focus:border-amber focus:ring-1 focus:ring-amber/40 transition";
 
@@ -77,6 +78,52 @@ export function Btn({ children, onClick, tone = "default", small, disabled, type
     <button type={type} disabled={disabled} onClick={onClick} title={title} className={`rounded-lg transition disabled:opacity-40 ${small ? "px-3 py-1.5 text-xs" : "px-4 py-2.5 text-sm"} ${t}`}>
       {children}
     </button>
+  );
+}
+
+/**
+ * Stato di un salvataggio/creazione: cosa sta succedendo, percentuale
+ * (quando disponibile), esito o errore con possibilità di riprovare.
+ */
+export function SaveStatus({ state, onRetry, className = "" }: { state: SaveState; onRetry?: () => void; className?: string }) {
+  if (state.kind === "idle") return null;
+
+  if (state.kind === "saving") {
+    const percent = state.percent === undefined ? null : Math.max(0, Math.min(100, state.percent));
+    return (
+      <div className={`rounded-xl border border-amber/30 bg-amber/[0.06] px-4 py-3 ${className}`} role="status" aria-live="polite">
+        <div className="flex items-center gap-2.5 text-sm text-bone">
+          <span className="w-2 h-2 rounded-full bg-amber animate-pulse" />
+          <span className="flex-1">{state.label}</span>
+          {percent !== null && <span className="text-xs text-amber tabular-nums">{percent}%</span>}
+        </div>
+        <div className="mt-2.5 h-1 rounded-full bg-white/10 overflow-hidden">
+          <div
+            className={`h-full rounded-full bg-amber transition-all duration-300 ${percent === null ? "w-1/3 animate-pulse" : ""}`}
+            style={percent === null ? undefined : { width: `${percent}%` }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (state.kind === "saved") {
+    return (
+      <div className={`rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-200 ${className}`} role="status">
+        ✓ {state.text}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-200 flex flex-wrap items-center gap-3 ${className}`} role="alert">
+      <span className="flex-1">{state.text}</span>
+      {onRetry && (
+        <Btn small onClick={onRetry}>
+          Riprova
+        </Btn>
+      )}
+    </div>
   );
 }
 

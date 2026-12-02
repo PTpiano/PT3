@@ -11,6 +11,10 @@ export interface Track {
   year: string;
   mood: string;
   published: boolean;
+  /** Album di appartenenza nel database (null/assente = brano standalone). */
+  albumId?: string | null;
+  /** Id della riga nel database, quando il brano è già salvato. */
+  dbId?: string;
 }
 
 export interface Format {
@@ -81,6 +85,8 @@ export interface SocialProfile {
   url: string;
   followers: string;
   enabled: boolean;
+  /** Id della riga nella tabella social_accounts. */
+  dbId?: string;
 }
 
 export interface SocialPost {
@@ -90,6 +96,10 @@ export interface SocialPost {
   text: string;
   url: string;
   date: string;
+  /** Id della riga nella tabella social_posts. */
+  dbId?: string;
+  /** Campi del database non modificati dal pannello (like, views…). */
+  raw?: Record<string, unknown>;
 }
 
 export interface Message {
@@ -101,6 +111,8 @@ export interface Message {
   eventDate: string;
   body: string;
   read: boolean;
+  /** Id della riga nella tabella contact_messages. */
+  dbId?: string;
 }
 
 export interface OrderLine {
@@ -127,6 +139,8 @@ export interface Order {
   total: number;
   method: string;
   status: "nuovo" | "pagato" | "spedito" | "annullato";
+  /** Id della riga nella tabella orders (assente per gli ordini locali). */
+  dbId?: string;
 }
 
 export interface Chapter {

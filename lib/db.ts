@@ -130,6 +130,58 @@ const MIGRATIONS: { label: string; sql: string }[] = [
     label: "tracks.published",
     sql: "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS published BOOLEAN DEFAULT TRUE",
   },
+  // Metadati dei brani standalone (non legati a un album).
+  {
+    label: "tracks.subtitle",
+    sql: "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS subtitle TEXT",
+  },
+  {
+    label: "tracks.cover_url",
+    sql: "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS cover_url TEXT",
+  },
+  {
+    label: "tracks.year",
+    sql: "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS year TEXT",
+  },
+  {
+    label: "tracks.mood",
+    sql: "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS mood TEXT",
+  },
+  // Campi editabili dal pannello Eventi.
+  {
+    label: "tour_dates.title",
+    sql: "ALTER TABLE tour_dates ADD COLUMN IF NOT EXISTS title TEXT",
+  },
+  {
+    label: "tour_dates.note",
+    sql: "ALTER TABLE tour_dates ADD COLUMN IF NOT EXISTS note TEXT",
+  },
+  {
+    label: "tour_dates.published",
+    sql: "ALTER TABLE tour_dates ADD COLUMN IF NOT EXISTS published BOOLEAN DEFAULT TRUE",
+  },
+  // Follower manuali dei profili social.
+  {
+    label: "social_accounts.followers",
+    sql: "ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS followers TEXT",
+  },
+  // La piattaforma nel pannello è libera (Bandcamp, Apple Music…):
+  // il vecchio CHECK limitava i valori a una lista chiusa.
+  {
+    label: "social_posts.platform_check",
+    sql: "ALTER TABLE social_posts DROP CONSTRAINT IF EXISTS social_posts_platform_check",
+  },
+  // Data richiesta nel form contatti (oltre al messaggio).
+  {
+    label: "contact_messages.event_date",
+    sql: "ALTER TABLE contact_messages ADD COLUMN IF NOT EXISTS event_date TEXT",
+  },
+  // Nome del cliente: Stripe lo fornisce, così il pannello Ordini mostra
+  // chi ha comprato e non solo l'email.
+  {
+    label: "orders.customer_name",
+    sql: "ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_name TEXT",
+  },
 ];
 
 async function runMigrations(db: DbHandle): Promise<void> {

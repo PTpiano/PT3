@@ -1,12 +1,32 @@
 import { useEffect, useRef, useState } from "react";
-import { useSite } from "@/store/store";
-import { uid, type SiteData, type GalleryItem } from "@/store/data";
+import { useSite, mergeInto } from "@/store/store";
+import { uid, type SiteData, type GalleryItem, type Message } from "@/store/data";
 import { clearFiles, compressImage, exportBackup, exportPublish, importBackup, putFile } from "@/store/media";
-import { deleteGalleryItem, login, logout, pullGalleryFromServer, saveGalleryItem, useAdminSession } from "@/store/sync";
+import {
+  deleteGalleryItem,
+  deleteMessage,
+  fetchMessages,
+  fetchSiteSettings,
+  fetchSocialAccounts,
+  fetchSocialPosts,
+  fetchTourDates,
+  login,
+  logout,
+  pullGalleryFromServer,
+  saveGalleryItem,
+  saveSiteSettings,
+  saveSocialAccounts,
+  saveSocialPosts,
+  saveTourDates,
+  updateMessageRead,
+  useAdminSession,
+  useAutoSave,
+  type SaveState,
+} from "@/store/sync";
 import { thumbnailForVideoUrl } from "@/store/video";
 import { GalleryThumbnail } from "@/components/video";
 import { fmtDate } from "@/components/ui";
-import { Btn, Card, ListEditor, MediaField, NumberInput, PanelHead, Select, TextArea, TextInput, Toggle } from "./ui";
+import { Btn, Card, ListEditor, MediaField, NumberInput, PanelHead, SaveStatus, Select, TextArea, TextInput, Toggle } from "./ui";
 
 /* ─────────────── Connessione al database ─────────────── */
 function ServerConnection() {
@@ -63,7 +83,7 @@ function ServerConnection() {
               setMsg(res.error ?? "Accesso non riuscito.");
               return;
             }
-            setMsg("Collegato. Ricarica la pagina per vedere lo stato aggiornato.");
+            setMsg("Collegato. I pannelli ora caricano e salvano i dati nel database.");
           }}
         >
           {busy ? "Accesso…" : "Collegati"}
@@ -143,13 +163,22 @@ export function GalleryPanel() {
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<SaveState>({ kind: "idle" });
   const online = !!session;
 
   const bulk = async (files: FileList | null) => {
     if (!files?.length) return;
     setUploading(true);
+    setMsg(null);
+    const list = Array.from(files);
     const items: GalleryItem[] = [];
-    for (const f of Array.from(files)) {
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      setUploadStatus({
+        kind: "saving",
+        label: `Carico «${f.name}» (${i + 1} di ${list.length})…`,
+        percent: Math.round((i / list.length) * 95),
+      });
       try {
         items.push({
           id: uid("g"),
@@ -167,6 +196,10 @@ export function GalleryPanel() {
     }
     update((d) => ({ ...d, gallery: [...d.gallery, ...items] }));
     setUploading(false);
+    setUploadStatus({
+      kind: "saved",
+      text: `${items.length} elementi caricati: premi «Crea nel database» su ciascuno per pubblicarli.`,
+    });
   };
 
   /** Importa dal database foto e video già pubblicati. */
@@ -261,6 +294,8 @@ export function GalleryPanel() {
         }
       />
 
+      <SaveStatus state={uploadStatus} className="mb-5" />
+
       {msg && (
         <div className={`mb-5 rounded-xl border px-4 py-3 text-sm ${msg.ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200" : "border-red-400/30 bg-red-500/10 text-red-200"}`}>
           {msg.text}
@@ -330,9 +365,51 @@ export function GalleryPanel() {
 /* ─────────────── Eventi ─────────────── */
 export function EventsPanel() {
   const { data, update } = useSite();
+  const session = useAdminSession();
+  const [hydrated, setHydrated] = useState(false);
+
+  // All'accesso si parte dalle date del database (bozze comprese).
+  useEffect(() => {
+    if (!session) {
+      setHydrated(false);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const res = await fetchTourDates();
+      if (!alive) return;
+      if (res.ok && res.events && res.events.length > 0) {
+        update((d) => ({ ...d, events: res.events! }));
+      }
+      setHydrated(true);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.token]);
+
+  const auto = useAutoSave({
+    value: data.events,
+    ready: !!session && hydrated,
+    save: (events, onProgress) => saveTourDates(events, onProgress),
+    successText: "Date salvate nel database: sono visibili a tutti i visitatori.",
+  });
+
   return (
     <>
-      <PanelHead title="Eventi" desc="Le date compaiono in home e nella pagina contatti; quelle passate vengono nascoste automaticamente." />
+      <PanelHead
+        title="Eventi"
+        desc="Le date compaiono in home e nella pagina contatti; quelle passate vengono nascoste automaticamente. Le modifiche vengono salvate nel database."
+        actions={
+          session ? (
+            <span className="text-xs text-emerald-300">● Salvataggio automatico nel database</span>
+          ) : (
+            <span className="text-xs text-amber">○ Solo locale — accedi al server per pubblicare</span>
+          )
+        }
+      />
+      <SaveStatus state={auto.state} onRetry={auto.retry} className="mb-5" />
       <ListEditor items={data.events} onChange={(v) => update((d) => ({ ...d, events: v }))} addLabel="Nuova data"
         make={() => ({ id: uid("e"), date: new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10), time: "21:30", title: "Nuovo concerto", venue: "", city: "", ticketUrl: "", note: "", published: true })}
         title={(e) => e.title} sub={(e) => `${fmtDate(e.date)} · ${e.venue} ${e.city}${e.published ? "" : " · bozza"}`}
@@ -358,13 +435,82 @@ export function EventsPanel() {
 /* ─────────────── Social & API ─────────────── */
 export function SocialPanel() {
   const { data, update } = useSite();
+  const session = useAdminSession();
+  const [hydrated, setHydrated] = useState(false);
   const api = data.api;
   const setApi = (p: Partial<SiteData["api"]>) => update((d) => ({ ...d, api: { ...d.api, ...p } }));
+
+  // All'accesso: profili, post e configurazione API dal database.
+  useEffect(() => {
+    if (!session) {
+      setHydrated(false);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const [accounts, posts, settings] = await Promise.all([
+        fetchSocialAccounts(),
+        fetchSocialPosts(),
+        fetchSiteSettings(),
+      ]);
+      if (!alive) return;
+      update((d) => {
+        const next = { ...d };
+        if (accounts.ok && accounts.socials && accounts.socials.length > 0) next.socials = accounts.socials;
+        if (posts.ok && posts.posts && posts.posts.length > 0) next.posts = posts.posts;
+        if (settings.ok && settings.api) next.api = mergeInto(d.api, settings.api);
+        return next;
+      });
+      setHydrated(true);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.token]);
+
+  const accountsAuto = useAutoSave({
+    value: data.socials,
+    ready: !!session && hydrated,
+    save: (socials, onProgress) => saveSocialAccounts(socials, onProgress),
+    successText: "Profili social salvati nel database.",
+  });
+
+  const apiAuto = useAutoSave({
+    value: data.api,
+    ready: !!session && hydrated,
+    save: async (apiValue, onProgress) => {
+      const res = await saveSiteSettings({ api: apiValue }, onProgress);
+      return { ok: res.ok, error: res.error, data: res.data?.api };
+    },
+    apply: (apiValue) => update((d) => ({ ...d, api: apiValue })),
+    successText: "Configurazione API salvata nel database.",
+  });
+
+  const postsAuto = useAutoSave({
+    value: data.posts,
+    ready: !!session && hydrated,
+    save: (posts, onProgress) => saveSocialPosts(posts, onProgress),
+    apply: (posts) => update((d) => ({ ...d, posts })),
+    successText: "Post salvati nel database.",
+  });
+
   return (
     <>
-      <PanelHead title="Social & API" desc="Profili mostrati nella pagina Social e collegamento alle API per il feed live." />
+      <PanelHead
+        title="Social & API"
+        desc="Profili mostrati nella pagina Social e collegamento alle API per il feed live. Le modifiche vengono salvate nel database."
+        actions={
+          session ? (
+            <span className="text-xs text-emerald-300">● Salvataggio automatico nel database</span>
+          ) : (
+            <span className="text-xs text-amber">○ Solo locale — accedi al server per pubblicare</span>
+          )
+        }
+      />
       <div className="grid gap-6">
         <Card title="Profili">
+          <SaveStatus state={accountsAuto.state} onRetry={accountsAuto.retry} className="mb-5" />
           <ListEditor items={data.socials} onChange={(v) => update((d) => ({ ...d, socials: v }))} addLabel="Aggiungi profilo" make={() => ({ id: uid("s"), platform: "Instagram", handle: "", url: "https://", followers: "", enabled: true })} title={(s) => s.platform} sub={(s) => `${s.handle}${s.enabled ? "" : " · nascosto"}`}
             render={(s, p) => (
               <div className="grid md:grid-cols-2 gap-4">
@@ -377,6 +523,10 @@ export function SocialPanel() {
             )}
           />
         </Card>
+
+        <div>
+          <SaveStatus state={apiAuto.state} onRetry={apiAuto.retry} />
+        </div>
 
         <Card title="YouTube Data API v3" desc="Crea una chiave su Google Cloud Console (limita la chiave al tuo dominio, HTTP referrer). Mostra gli ultimi video e gli iscritti.">
           <div className="grid md:grid-cols-2 gap-4">
@@ -397,6 +547,7 @@ export function SocialPanel() {
           </div>
         </Card>
         <Card title="Post manuali (fallback)" desc="Mostrati quando nessuna API è collegata o nessuna risponde.">
+          <SaveStatus state={postsAuto.state} onRetry={postsAuto.retry} className="mb-5" />
           <ListEditor items={data.posts} onChange={(v) => update((d) => ({ ...d, posts: v }))} addLabel="Aggiungi post" thumb={(p) => p.image} make={() => ({ id: uid("po"), platform: "Instagram", image: "", text: "", url: "", date: new Date().toISOString().slice(0, 10) })} title={(p) => p.text || "Post"} sub={(p) => `${p.platform} · ${p.date.slice(0, 10)}`}
             render={(p, patch) => (
               <>
@@ -419,14 +570,102 @@ export function SocialPanel() {
 /* ─────────────── Messaggi ─────────────── */
 export function MessagesPanel() {
   const { data, update } = useSite();
+  const session = useAdminSession();
   const [open, setOpen] = useState<string | null>(null);
-  const toggle = (id: string) => {
-    setOpen(open === id ? null : id);
-    update((d) => ({ ...d, messages: d.messages.map((m) => (m.id === id ? { ...m, read: true } : m)) }));
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [status, setStatus] = useState<SaveState>({ kind: "idle" });
+  const online = !!session;
+
+  /** I messaggi del database hanno la precedenza; quelli locali restano. */
+  const mergeMessages = (local: Message[], remote: Message[]): Message[] => {
+    const byDb = new Map(local.filter((m) => m.dbId).map((m) => [m.dbId!, m]));
+    const merged = remote.map((r) => {
+      const current = byDb.get(r.dbId!);
+      return current ? { ...current, ...r } : r;
+    });
+    const onlyLocal = local.filter((m) => !m.dbId);
+    return [...merged, ...onlyLocal].sort((a, b) => +new Date(b.date) - +new Date(a.date));
   };
+
+  const load = async () => {
+    if (!session) return;
+    setStatus({ kind: "saving", label: "Carico i messaggi dal database…" });
+    const res = await fetchMessages();
+    if (!res.ok || !res.messages) {
+      setStatus({ kind: "error", text: res.error ?? "Lettura dei messaggi non riuscita." });
+      return;
+    }
+    update((d) => ({ ...d, messages: mergeMessages(d.messages, res.messages!) }));
+    setStatus({ kind: "idle" });
+  };
+
+  // All'accesso, i messaggi arrivano dal database.
+  useEffect(() => {
+    if (!session) return;
+    let alive = true;
+    (async () => {
+      const res = await fetchMessages();
+      if (!alive || !res.ok || !res.messages) return;
+      update((d) => ({ ...d, messages: mergeMessages(d.messages, res.messages!) }));
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.token]);
+
+  /** Aprendo un messaggio, segna "letto" anche nel database. */
+  const toggle = async (m: Message) => {
+    setOpen(open === m.id ? null : m.id);
+    if (m.read || !m.dbId) {
+      update((d) => ({ ...d, messages: d.messages.map((x) => (x.id === m.id ? { ...x, read: true } : x)) }));
+      return;
+    }
+    setBusyId(m.id);
+    const res = await updateMessageRead(m.dbId, true);
+    setBusyId(null);
+    if (!res.ok) {
+      setStatus({ kind: "error", text: res.error ?? "Aggiornamento non riuscito." });
+      return;
+    }
+    update((d) => ({ ...d, messages: d.messages.map((x) => (x.id === m.id ? { ...x, read: true } : x)) }));
+  };
+
+  /** Elimina il messaggio dal database (o solo in locale). */
+  const remove = async (m: Message) => {
+    if (!confirm("Eliminare il messaggio?")) return;
+    if (!m.dbId) {
+      update((d) => ({ ...d, messages: d.messages.filter((x) => x.id !== m.id) }));
+      return;
+    }
+    setBusyId(m.id);
+    setStatus({ kind: "saving", label: "Elimino il messaggio…", percent: 50 });
+    const res = await deleteMessage(m.dbId);
+    setBusyId(null);
+    if (!res.ok) {
+      setStatus({ kind: "error", text: res.error ?? "Eliminazione non riuscita." });
+      return;
+    }
+    update((d) => ({ ...d, messages: d.messages.filter((x) => x.id !== m.id) }));
+    setStatus({ kind: "saved", text: "Messaggio eliminato dal database." });
+  };
+
   return (
     <>
-      <PanelHead title="Messaggi" desc="Tutte le richieste arrivate dal form contatti." />
+      <PanelHead
+        title="Messaggi"
+        desc="Tutte le richieste arrivate dal form contatti. Lettura ed eliminazione vengono salvate nel database."
+        actions={
+          online ? (
+            <Btn small tone="ghost" onClick={() => void load()} disabled={status.kind === "saving"}>
+              {status.kind === "saving" ? "Aggiorno…" : "Aggiorna dal database"}
+            </Btn>
+          ) : (
+            <span className="text-xs text-amber">○ Solo locale — accedi al server per vedere i messaggi</span>
+          )
+        }
+      />
+      <SaveStatus state={status} className="mb-5" />
       {data.messages.length === 0 ? (
         <Card>
           <p className="text-sm text-bone-dim">Nessun messaggio ancora.</p>
@@ -435,7 +674,7 @@ export function MessagesPanel() {
         <div className="space-y-3">
           {data.messages.map((m) => (
             <div key={m.id} className={`rounded-xl border ${m.read ? "border-white/10" : "border-amber/50 bg-amber/5"}`}>
-              <button onClick={() => toggle(m.id)} className="w-full flex flex-wrap items-center gap-4 p-4 text-left">
+              <button onClick={() => void toggle(m)} className="w-full flex flex-wrap items-center gap-4 p-4 text-left">
                 {!m.read && <span className="w-2 h-2 rounded-full bg-amber" />}
                 <span className="flex-1 min-w-[10rem]">
                   <span className="block text-sm font-medium">{m.name}</span>
@@ -454,8 +693,8 @@ export function MessagesPanel() {
                     <a className="rounded-lg bg-amber text-ink px-4 py-2 text-sm font-semibold" href={`mailto:${m.email}?subject=${encodeURIComponent("Re: " + m.topic)}`}>
                       Rispondi
                     </a>
-                    <Btn tone="danger" onClick={() => confirm("Eliminare il messaggio?") && update((d) => ({ ...d, messages: d.messages.filter((x) => x.id !== m.id) }))}>
-                      Elimina
+                    <Btn tone="danger" disabled={busyId === m.id} onClick={() => void remove(m)}>
+                      {busyId === m.id ? "Attendi…" : "Elimina"}
                     </Btn>
                   </div>
                 </div>
@@ -471,10 +710,52 @@ export function MessagesPanel() {
 /* ─────────────── Impostazioni ─────────────── */
 export function SettingsPanel() {
   const { data, update, replaceAll, reset } = useSite();
+  const session = useAdminSession();
   const s = data.settings;
   const set = (p: Partial<typeof s>) => update((d) => ({ ...d, settings: { ...d.settings, ...p } }));
   const imp = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+
+  // All'accesso si parte dalle impostazioni già nel database.
+  useEffect(() => {
+    if (!session) {
+      setHydrated(false);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const res = await fetchSiteSettings();
+      if (!alive) return;
+      if (res.ok) {
+        update((d) => {
+          const next = { ...d };
+          if (res.settings) next.settings = mergeInto(d.settings, res.settings);
+          if (res.api) next.api = mergeInto(d.api, res.api);
+          return next;
+        });
+      }
+      setHydrated(true);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.token]);
+
+  // La password del pannello resta locale: non viene mai inviata.
+  const { adminPassword: _localPassword, ...settingsToSave } = data.settings;
+
+  const auto = useAutoSave({
+    value: settingsToSave,
+    ready: !!session && hydrated,
+    save: async (settings, onProgress) => {
+      const res = await saveSiteSettings({ settings }, onProgress);
+      return { ok: res.ok, error: res.error, data: res.data?.settings };
+    },
+    apply: (settings) => update((d) => ({ ...d, settings: { ...d.settings, ...settings } })),
+    successText: "Impostazioni salvate nel database.",
+  });
 
   const doExport = async () => {
     setMsg("Preparo il backup…");
@@ -506,7 +787,18 @@ export function SettingsPanel() {
 
   return (
     <>
-      <PanelHead title="Impostazioni" desc="Identità, SEO, shop, pagamenti, sicurezza e backup." />
+      <PanelHead
+        title="Impostazioni"
+        desc="Identità, SEO, shop, pagamenti, sicurezza e backup."
+        actions={
+          session ? (
+            <span className="text-xs text-emerald-300">● Salvataggio automatico nel database</span>
+          ) : (
+            <span className="text-xs text-amber">○ Solo locale — accedi al server per pubblicare</span>
+          )
+        }
+      />
+      <SaveStatus state={auto.state} onRetry={auto.retry} className="mb-5" />
       <div className="grid gap-6">
         <Card title="Identità e contatti">
           <div className="grid md:grid-cols-2 gap-4">
@@ -538,13 +830,13 @@ export function SettingsPanel() {
         <Card title="Form contatti" desc="Facoltativo: endpoint POST JSON (Formspree, Getform, Basin…) per ricevere i messaggi anche via email. In ogni caso i messaggi sono salvati nel pannello.">
           <TextInput label="Endpoint" value={s.formEndpoint} onChange={(v) => set({ formEndpoint: v })} placeholder="https://formspree.io/f/xxxxxx" />
         </Card>
-        <Card title="Pubblica le modifiche" desc="Il pannello salva nel tuo browser. Per mostrare i cambiamenti a tutti i visitatori scarica site-data.json e caricalo nella stessa cartella di index.html (Netlify, Vercel, cPanel, S3…). Il sito lo legge all'avvio. Ordini, messaggi e password non vengono inclusi.">
+        <Card title="Pubblica le modifiche" desc="Con la connessione al database attiva ogni modifica viene salvata sul server ed è subito visibile a tutti i visitatori. Il file site-data.json resta disponibile per un sito ospitato staticamente (Netlify, Vercel, cPanel, S3…): ordini, messaggi e password non vengono inclusi.">
           <div className="flex flex-wrap gap-3 items-center">
             <Btn tone="primary" onClick={doPublish}>Scarica site-data.json</Btn>
             <span className="text-xs text-bone-dim max-w-md">Consiglio: per file audio/immagini pesanti usa URL su CDN invece dei caricamenti locali, così il file resta leggero.</span>
           </div>
         </Card>
-        <Card title="Connessione al database" desc="Collega il pannello al database del sito: gli album, i brani e i formati salvati diventano visibili a tutti i visitatori, da ogni dispositivo.">
+        <Card title="Connessione al database" desc="Collega il pannello al database del sito: contenuti, eventi, social, impostazioni, brani, ordini e messaggi diventano condivisi e visibili a tutti i visitatori, da ogni dispositivo.">
           <ServerConnection />
         </Card>
         <Card title="Sicurezza">

@@ -11,6 +11,7 @@ export default function Contact() {
   const s = data.settings;
   const [f, setF] = useState({ name: "", email: "", topic: TOPICS[0], eventDate: "", body: "", hp: "" });
   const [state, setState] = useState<"idle" | "sending" | "ok" | "err">("idle");
+  const [delivery, setDelivery] = useState("");
   useEffect(() => setMood("amber"), []);
   const today = new Date().toISOString().slice(0, 10);
   const events = data.events.filter((e) => e.published && e.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
@@ -19,16 +20,47 @@ export default function Contact() {
     e.preventDefault();
     if (f.hp) return; // honeypot
     setState("sending");
+    setDelivery("");
+    // Copia locale di sicurezza: se la rete non risponde il testo non
+    // viene perso da chi lo ha scritto.
     update((d) => ({ ...d, messages: [{ id: uid("m"), date: new Date().toISOString(), name: f.name, email: f.email, topic: f.topic, eventDate: f.eventDate, body: f.body, read: false }, ...d.messages] }));
+
+    // Il messaggio finisce nel database del sito: è l'archivio che
+    // l'admin legge dal pannello.
+    let stored = false;
+    try {
+      const r = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ name: f.name, email: f.email, topic: f.topic, type: f.topic, eventDate: f.eventDate, message: f.body }),
+      });
+      stored = r.ok;
+    } catch {
+      stored = false;
+    }
+
+    // Endpoint email opzionale (Formspree, Basin…): copia di cortesia.
+    let mailed = false;
     if (s.formEndpoint) {
       try {
         const r = await fetch(s.formEndpoint, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ name: f.name, email: f.email, topic: f.topic, eventDate: f.eventDate, message: f.body }) });
-        if (!r.ok) throw new Error();
+        mailed = r.ok;
       } catch {
-        setState("err");
-        return;
+        mailed = false;
       }
     }
+
+    if (!stored && !mailed) {
+      setState("err");
+      return;
+    }
+    setDelivery(
+      stored && mailed
+        ? "Una copia è arrivata nell'archivio del pannello admin e alla casella di posta collegata."
+        : stored
+          ? "Il messaggio è arrivato nell'archivio del pannello admin."
+          : "Il messaggio è stato inviato alla casella di posta collegata."
+    );
     setState("ok");
   };
   const mailto = `mailto:${s.bookingEmail}?subject=${encodeURIComponent(f.topic + " — " + f.name)}&body=${encodeURIComponent(f.body)}`;
@@ -43,7 +75,7 @@ export default function Contact() {
               <div className="rounded-3xl border border-amber/40 bg-amber/5 p-10 md:p-14">
                 <div className="label mb-4">Messaggio ricevuto</div>
                 <div className="font-display text-4xl md:text-5xl leading-tight">Grazie, {f.name.split(" ")[0]}. Ti rispondo presto.</div>
-                <p className="text-bone-dim mt-5">Una copia è arrivata nell'archivio del pannello admin{s.formEndpoint ? " e alla casella di posta collegata" : ""}.</p>
+                <p className="text-bone-dim mt-5">{delivery}</p>
                 <div className="mt-8">
                   <Btn onClick={() => (setState("idle"), setF({ name: "", email: "", topic: TOPICS[0], eventDate: "", body: "", hp: "" }))}>Scrivi un altro messaggio</Btn>
                 </div>
@@ -82,7 +114,7 @@ export default function Contact() {
               <input tabIndex={-1} autoComplete="off" className="hidden" value={f.hp} onChange={(e) => setF({ ...f, hp: e.target.value })} aria-hidden />
               {state === "err" && (
                 <div className="text-amber text-sm border border-amber/30 rounded-xl p-4">
-                  Invio non riuscito, ma il messaggio è stato salvato. Puoi anche scrivere direttamente via{" "}
+                  Invio non riuscito: il messaggio non è arrivato nel pannello. Puoi scrivere direttamente via{" "}
                   <a className="underline" href={mailto}>
                     email
                   </a>

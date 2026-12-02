@@ -24,7 +24,10 @@ export async function GET(request: NextRequest) {
     if (orderIds.length > 0) {
       const placeholders = orderIds.map((_, i) => `$${i + 1}`).join(", ");
       items = await query(
-        `SELECT * FROM order_items WHERE order_id IN (${placeholders})`,
+        `SELECT oi.*, a.title AS album_title, a.cover_url AS album_cover_url
+         FROM order_items oi
+         LEFT JOIN albums a ON a.id = oi.album_id
+         WHERE oi.order_id IN (${placeholders})`,
         orderIds
       );
     }

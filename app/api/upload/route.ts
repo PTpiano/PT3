@@ -38,6 +38,9 @@ export async function POST(request: NextRequest) {
       case 'album':
         folder = 'albums/covers';
         break;
+      case 'video':
+        folder = 'videos';
+        break;
       default:
         console.error('Unsupported file type:', fileType);
         return NextResponse.json(

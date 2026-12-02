@@ -1,9 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { defaults, type FormatKind, type Product, type Format, type SiteData } from "./data";
 import { fetchBackend } from "./backend";
+import { getSession } from "./sync";
 
 const KEY = "nocturne.site.v1";
 const CART = "nocturne.cart.v1";
+
+/**
+ * True se in locale c'è il draft dell'admin (sessione aperta + dati salvati).
+ *
+ * Solo in questo caso la copia locale fa da fonte: il visitatore che ha
+ * un ordine o un messaggio salvato in locale deve comunque leggere i
+ * contenuti dal database.
+ */
+function hasLocalAdminDraft(): boolean {
+  return !!localStorage.getItem(KEY) && !!getSession();
+}
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -23,6 +35,15 @@ function load(): SiteData {
     /* ignore */
   }
   return defaults;
+}
+
+/**
+ * Unisce i dati del server con quelli locali senza perdere i campi
+ * aggiunti nel frattempo al modello (es. un contenuto salvato da una
+ * versione precedente del pannello).
+ */
+export function mergeInto<T>(base: T, over: unknown): T {
+  return merge(base, over);
 }
 
 /* ------------------------------ site data ------------------------------ */
@@ -101,16 +122,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setData(defaults);
   }, []);
 
-  // Visitors (no local admin draft) receive data from the site backend
-  // (database reale via API Next) with the static ./site-data.json as
-  // fallback when the API isn't reachable. See store/backend.ts.
+  // Visitors receive data from the site backend (database reale via API
+  // Next) with the static ./site-data.json as fallback when the API isn't
+  // reachable. See store/backend.ts.
+  //
+  // La copia locale vale solo per il draft dell'admin (sessione aperta):
+  // per il visitatore la presenza della chiave locale — che può contenere
+  // solo un ordine o un messaggio — non deve impedire la lettura del
+  // database, così i contenuti restano aggiornati per tutti.
   useEffect(() => {
-    if (localStorage.getItem(KEY)) return;
+    if (hasLocalAdminDraft()) return;
     let alive = true;
     (async () => {
       try {
         const remote = await fetchBackend();
-        if (!alive || localStorage.getItem(KEY)) return;
+        if (!alive || hasLocalAdminDraft()) return;
         if (remote && Object.keys(remote).length > 0) {
           setData((prev) => merge(prev, remote));
           return;
@@ -121,7 +147,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const r = await fetch("./site-data.json", { cache: "no-cache" });
         const j = r.ok ? await r.json() : null;
-        if (alive && j && !localStorage.getItem(KEY)) setData((prev) => merge(prev, j));
+        if (alive && j && !hasLocalAdminDraft()) setData((prev) => merge(prev, j));
       } catch {
         /* nessuna sorgente disponibile: restano i default demo */
       }

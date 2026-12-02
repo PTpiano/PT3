@@ -1,17 +1,34 @@
 import { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { requireAdminAuth } from '@/utils/auth';
+import { requireAdminAuth, verifyAdminAuth } from '@/utils/auth';
 import { query } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
 // GET all social accounts
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const data = await query(
+    const params = request.nextUrl.searchParams;
+    // `?all=1` (solo admin) include i profili nascosti: serve al pannello.
+    const wantAll = params.get('all') === '1';
+    if (wantAll) {
+      const authResult = await verifyAdminAuth(request);
+      if (!authResult.isValid) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+    }
+
+    const rows = await query(
       'SELECT * FROM social_accounts ORDER BY sort_order ASC'
     );
-    return NextResponse.json(data);
+    const visible = wantAll
+      ? rows
+      : rows.filter(
+          (row) =>
+            (row as { is_active?: boolean | null }).is_active === null ||
+            !!(row as { is_active?: boolean | null }).is_active
+        );
+    return NextResponse.json(visible);
   } catch (error) {
     console.error('Error fetching social accounts:', error);
     return NextResponse.json(
@@ -27,12 +44,14 @@ async function handlePOST(request: Request) {
 
   try {
     const data = await query(
-      `INSERT INTO social_accounts (platform, label, url, sort_order, is_active)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      `INSERT INTO social_accounts
+         (platform, label, url, followers, sort_order, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
       [
         body.platform,
         body.label,
         body.url,
+        body.followers ?? null,
         body.sort_order || 0,
         body.is_active !== undefined ? body.is_active : true,
       ]
@@ -53,19 +72,78 @@ async function handlePUT(request: Request) {
   const id = searchParams.get('id');
   const body = await request.json();
 
+  // Senza id ma con `accounts`: sostituzione completa dell'elenco.
+  // Il pannello social salva così (aggiunte, rimozioni e riordino in
+  // un'unica operazione atomica dal punto di vista della UI).
   if (!id) {
-    return NextResponse.json({ error: 'ID is required' }, { status: 400 });
+    if (!Array.isArray(body?.accounts)) {
+      return NextResponse.json({ error: 'ID is required' }, { status: 400 });
+    }
+
+    const accounts = body.accounts as {
+      platform?: unknown;
+      label?: unknown;
+      url?: unknown;
+      followers?: unknown;
+      is_active?: unknown;
+    }[];
+
+    for (const account of accounts) {
+      if (
+        typeof account?.platform !== 'string' ||
+        !account.platform.trim() ||
+        typeof account?.url !== 'string'
+      ) {
+        return NextResponse.json(
+          { error: 'Ogni profilo richiede piattaforma e URL' },
+          { status: 400 }
+        );
+      }
+    }
+
+    try {
+      await query('DELETE FROM social_accounts');
+      for (let i = 0; i < accounts.length; i++) {
+        const account = accounts[i];
+        await query(
+          `INSERT INTO social_accounts
+             (platform, label, url, followers, sort_order, is_active)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            String(account.platform).trim(),
+            typeof account.label === 'string' ? account.label : '',
+            String(account.url).trim(),
+            typeof account.followers === 'string' ? account.followers : null,
+            i,
+            account.is_active === undefined ? true : !!account.is_active,
+          ]
+        );
+      }
+
+      const data = await query(
+        'SELECT * FROM social_accounts ORDER BY sort_order ASC'
+      );
+      return NextResponse.json(data);
+    } catch (error) {
+      console.error('Error replacing social accounts:', error);
+      return NextResponse.json(
+        { error: 'Failed to save social accounts' },
+        { status: 500 }
+      );
+    }
   }
 
   try {
     const data = await query(
       `UPDATE social_accounts
-       SET platform = $1, label = $2, url = $3, sort_order = $4, is_active = $5
-       WHERE id = $6 RETURNING *`,
+       SET platform = $1, label = $2, url = $3, followers = $4,
+           sort_order = $5, is_active = $6
+       WHERE id = $7 RETURNING *`,
       [
         body.platform,
         body.label,
         body.url,
+        body.followers ?? null,
         body.sort_order,
         body.is_active,
         id,

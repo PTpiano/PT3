@@ -120,6 +120,10 @@ export async function PUT(
           const trackData = {
             album_id: id,
             title: track.title,
+            subtitle: track.subtitle ?? null,
+            cover_url: track.cover_url || track.coverUrl || null,
+            year: track.year ? String(track.year) : null,
+            mood: track.mood ?? null,
             duration: parseDuration(track.duration), // Converte "3:45" in secondi
             track_number: i + 1,
             audio_url: track.audioUrl || track.audio_url || null,

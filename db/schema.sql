@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS tracks (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   album_id UUID REFERENCES albums(id) ON DELETE CASCADE,
   title VARCHAR(255) NOT NULL,
+  -- Brano standalone: album_id NULL. Questi campi sono i metadati
+  -- editabili dal pannello Brani.
+  subtitle TEXT,
+  cover_url TEXT,
+  year TEXT,
+  mood TEXT,
   duration INTEGER,
   track_number INTEGER NOT NULL,
   audio_url TEXT,
@@ -119,10 +125,13 @@ CREATE INDEX IF NOT EXISTS idx_images_folder ON images(folder_id);
 CREATE TABLE IF NOT EXISTS tour_dates (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   date TEXT NOT NULL,
+  title TEXT,
   venue TEXT NOT NULL,
   city TEXT NOT NULL,
   time TEXT NOT NULL,
   ticket_link TEXT,
+  note TEXT,
+  published BOOLEAN DEFAULT TRUE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
@@ -134,6 +143,7 @@ CREATE TABLE IF NOT EXISTS social_accounts (
   platform TEXT NOT NULL,
   label TEXT NOT NULL,
   url TEXT NOT NULL,
+  followers TEXT,
   sort_order INTEGER DEFAULT 0,
   is_active BOOLEAN DEFAULT TRUE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
@@ -142,7 +152,7 @@ CREATE TABLE IF NOT EXISTS social_accounts (
 
 CREATE TABLE IF NOT EXISTS social_posts (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  platform TEXT NOT NULL CHECK (platform IN ('instagram', 'youtube', 'spotify', 'facebook', 'twitter', 'tiktok')),
+  platform TEXT NOT NULL,
   post_type TEXT NOT NULL DEFAULT 'image',
   title TEXT,
   caption TEXT,
@@ -168,6 +178,7 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   email TEXT NOT NULL,
   request_type TEXT NOT NULL DEFAULT 'booking',
   message TEXT NOT NULL,
+  event_date TEXT,
   status TEXT NOT NULL DEFAULT 'new',
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
@@ -179,6 +190,7 @@ CREATE TABLE IF NOT EXISTS orders (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   stripe_session_id TEXT UNIQUE,
   customer_email TEXT,
+  customer_name TEXT,
   shipping_address JSONB,
   total_amount INTEGER,
   status TEXT CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),

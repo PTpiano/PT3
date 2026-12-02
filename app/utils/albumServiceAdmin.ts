@@ -66,6 +66,10 @@ export interface CreateAlbumData {
 export interface CreateTrackData {
   album_id: string;
   title: string;
+  subtitle?: string;
+  cover_url?: string;
+  year?: string;
+  mood?: string;
   duration?: number;
   track_number: number;
   audio_url?: string;
@@ -198,6 +202,10 @@ export async function createAlbum(albumData: CreateAlbumData): Promise<any> {
     const tracksData = tracks.map((track, index) => ({
       album_id: album.id,
       title: track.title,
+      subtitle: track.subtitle ?? null,
+      cover_url: track.cover_url ?? null,
+      year: track.year ?? null,
+      mood: track.mood ?? null,
       duration:
         typeof track.duration === "string"
           ? parseDuration(track.duration)
@@ -211,9 +219,23 @@ export async function createAlbum(albumData: CreateAlbumData): Promise<any> {
     for (const t of tracksData) {
       try {
         await query(
-          `INSERT INTO tracks (album_id, title, duration, track_number, audio_url, lyrics, published)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [t.album_id, t.title, t.duration, t.track_number, t.audio_url, t.lyrics, t.published]
+          `INSERT INTO tracks
+             (album_id, title, subtitle, cover_url, year, mood, duration,
+              track_number, audio_url, lyrics, published)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            t.album_id,
+            t.title,
+            t.subtitle,
+            t.cover_url,
+            t.year,
+            t.mood,
+            t.duration,
+            t.track_number,
+            t.audio_url,
+            t.lyrics,
+            t.published,
+          ]
         );
       } catch (err) {
         console.error("Error creating track:", err);
@@ -269,11 +291,18 @@ export async function setLatestRelease(id: string): Promise<void> {
 // Create track
 export async function createTrack(trackData: CreateTrackData): Promise<Track> {
   const rows = await query<Track>(
-    `INSERT INTO tracks (album_id, title, duration, track_number, audio_url, lyrics, is_featured, published)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    `INSERT INTO tracks
+       (album_id, title, subtitle, cover_url, year, mood, duration,
+        track_number, audio_url, lyrics, is_featured, published)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     RETURNING *`,
     [
       trackData.album_id,
       trackData.title,
+      trackData.subtitle ?? null,
+      trackData.cover_url ?? null,
+      trackData.year ?? null,
+      trackData.mood ?? null,
       trackData.duration ?? null,
       trackData.track_number,
       trackData.audio_url ?? null,

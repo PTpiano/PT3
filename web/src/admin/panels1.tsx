@@ -1,7 +1,9 @@
-import { useSite, fmtMoney } from "@/store/store";
+import { useEffect, useState } from "react";
+import { useSite, fmtMoney, mergeInto } from "@/store/store";
 import { uid } from "@/store/data";
+import { fetchSiteContent, saveSiteContent, useAdminSession, useAutoSave } from "@/store/sync";
 import { fmtDate } from "@/components/ui";
-import { Card, ListEditor, MediaField, PanelHead, TextArea, TextInput, Btn } from "./ui";
+import { Card, ListEditor, MediaField, PanelHead, SaveStatus, TextArea, TextInput, Btn } from "./ui";
 
 /* ─────────────── Dashboard ─────────────── */
 export function Dashboard({ go }: { go: (t: string) => void }) {
@@ -80,11 +82,58 @@ export function Dashboard({ go }: { go: (t: string) => void }) {
 /* ─────────────── Home & contenuti ─────────────── */
 export function HomeContent() {
   const { data, update } = useSite();
+  const session = useAdminSession();
+  const [hydrated, setHydrated] = useState(false);
   const c = data.content;
   const set = (fn: (c: typeof data.content) => typeof data.content) => update((d) => ({ ...d, content: fn(d.content) }));
+
+  // All'accesso si parte dai contenuti del database: sono quelli che
+  // vedono i visitatori. Se il database è ancora vuoto restano i testi
+  // locali, che verranno pubblicati alla prima modifica.
+  useEffect(() => {
+    if (!session) {
+      setHydrated(false);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const res = await fetchSiteContent();
+      if (!alive) return;
+      if (res.ok && res.content) {
+        update((d) => ({ ...d, content: mergeInto(d.content, res.content) }));
+      }
+      setHydrated(true);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.token]);
+
+  // Ogni modifica viene scritta nel database poco dopo (debounce):
+  // non serve premere "Salva" e i visitatori vedono subito i testi nuovi.
+  const auto = useAutoSave({
+    value: data.content,
+    ready: !!session && hydrated,
+    save: (content, onProgress) => saveSiteContent(content, onProgress),
+    apply: (content) => update((d) => ({ ...d, content })),
+    successText: "Contenuti della home salvati: sono visibili a tutti i visitatori.",
+  });
+
   return (
     <>
-      <PanelHead title="Home & contenuti" desc="Tutti i testi e le immagini delle sezioni narrative della home page." />
+      <PanelHead
+        title="Home & contenuti"
+        desc="Tutti i testi e le immagini delle sezioni narrative della home page. Le modifiche vengono salvate nel database."
+        actions={
+          session ? (
+            <span className="text-xs text-emerald-300">● Salvataggio automatico nel database</span>
+          ) : (
+            <span className="text-xs text-amber">○ Solo locale — accedi al server per pubblicare</span>
+          )
+        }
+      />
+      <SaveStatus state={auto.state} onRetry={auto.retry} className="mb-5" />
       <div className="grid gap-6">
         <Card title="Hero · ingresso">
           <div className="grid md:grid-cols-2 gap-4">
